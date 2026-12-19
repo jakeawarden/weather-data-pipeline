@@ -1,0 +1,19 @@
+# Python virtual environment
+.venv/
+
+# Python cache files
+__pycache__/
+*.pyc
+
+# PyCharm configuration
+.idea/
+
+# Generated weather data
+data/raw/*.json
+data/processed/*.json
+
+# Environment variables and credentials
+.env
+
+# macOS system files
+.DS_Store
