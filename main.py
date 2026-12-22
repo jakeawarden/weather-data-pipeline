@@ -2,6 +2,8 @@ from extract import extract_weather
 from storage import save_raw_data, save_processed_data
 from datetime import datetime
 from transform import transform_weather
+from load import load_weather_data
+import time
 
 # cities we want data from
 city_data = [
@@ -37,34 +39,82 @@ city_data = [
     },
 ]
 
-# where we will store the wanted extracted data
-weather_data = {}
 
-for city in city_data:
+def run_pipeline():
+    starting_time = time.perf_counter()
 
-    new = extract_weather(city['latitude'], city['longitude'])
-    if new is not None:
-        weather_data[city['city_name']] = new
+    weather_data = {}
+
+    for city in city_data:
+        new = extract_weather(city['latitude'], city['longitude'])
+        if new is not None:
+            weather_data[city['city_name']] = new
+        else:
+            print(f'data extraction failed for {city['city_name']}')
+
+    current_time = datetime.now()
+    formatted_time = current_time.strftime("%Y-%m-%d_%H-%M-%S")
+
+    save_raw_data(weather_data, f"weather_{formatted_time}.json")
+
+    transformed_data = transform_weather(weather_data)
+
+    save_processed_data(transformed_data, f"processed_{formatted_time}.json")
+    transformed_data = transform_weather(weather_data)
+
+    save_processed_data(transformed_data, f"processed_{formatted_time}.json")
+
+    if not transformed_data:
+        print("Warning: No valid weather observations to load.")
+        loaded_weather_results = {
+            "inserted": 0,
+            "skipped": 0
+        }
     else:
-        print(f'data extraction failed for {city['city_name']}')
+        loaded_weather_results = load_weather_data(transformed_data, city_data)
 
-# below commented lines are for testing if weather data gets populated
-# print(weather_data)
-# print(len(weather_data))
+    ending_time = time.perf_counter()
+    elapsed_time = ending_time - starting_time
 
-# formatting for the end of the filename
-current_time = datetime.now()
-formatted_time = current_time.strftime("%Y-%m-%d_%H-%M-%S")
+    cities_requested = len(city_data)
+    extraction_successes = len(weather_data)
+    extraction_failures = cities_requested - extraction_successes
+
+    valid_observations = len(transformed_data)
+    rejected_observations = extraction_successes - valid_observations
+
+    inserted_observations = loaded_weather_results['inserted']
+    skipped_duplicates = loaded_weather_results['skipped']
+
+    if valid_observations == 0:
+        pipeline_status = 'NO_DATA'
+    elif extraction_failures > 0 or rejected_observations > 0:
+        pipeline_status = 'PARTIAL_SUCCESS'
+    else:
+        pipeline_status = 'SUCCESS'
+
+    pipeline_summary = {
+        "pipeline status": pipeline_status,
+        "cities requested": cities_requested,
+        "extraction successes": extraction_successes,
+        "extraction failures": extraction_failures,
+        "valid observations": valid_observations,
+        "rejected observations": rejected_observations,
+        "inserted observations": inserted_observations,
+        "skipped duplicates": skipped_duplicates,
+        "execution time (seconds)": elapsed_time,
+    }
 
 
-# puts the weather data dictionary into a real .json file
-save_raw_data(weather_data, f"weather_{formatted_time}.json")
 
-# standardizes the data by formatting and ensuring correct data type
-transformed_data = transform_weather(weather_data)
+    for key, value in pipeline_summary.items():
+        if isinstance(value, float):
+            print(f"{key:<27}: {value:.2f}")
+        else:
+            print(f"{key:<27}: {value}")
 
-for record in transformed_data:
-    print(record)
+    return pipeline_summary
 
-save_processed_data(transformed_data, f"processed_{formatted_time}.json")
 
+if __name__ == "__main__":
+    run_pipeline()
