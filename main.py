@@ -4,6 +4,11 @@ from datetime import datetime
 from transform import transform_weather
 from load import load_weather_data
 import time
+import logging
+import sys
+
+
+logger = logging.getLogger(__name__)
 
 # cities we want data from
 city_data = [
@@ -41,6 +46,7 @@ city_data = [
 
 
 def run_pipeline():
+    logger.info("Pipeline started")
     starting_time = time.perf_counter()
 
     weather_data = {}
@@ -50,7 +56,7 @@ def run_pipeline():
         if new is not None:
             weather_data[city['city_name']] = new
         else:
-            print(f'data extraction failed for {city['city_name']}')
+            logger.warning('Data extraction failed for %s', city['city_name'])
 
     current_time = datetime.now()
     formatted_time = current_time.strftime("%Y-%m-%d_%H-%M-%S")
@@ -62,10 +68,10 @@ def run_pipeline():
     save_processed_data(transformed_data, f"processed_{formatted_time}.json")
     transformed_data = transform_weather(weather_data)
 
-    save_processed_data(transformed_data, f"processed_{formatted_time}.json")
+    # save_processed_data(transformed_data, f"processed_{formatted_time}.json")
 
     if not transformed_data:
-        print("Warning: No valid weather observations to load.")
+        logger.warning("No valid weather observation to load")
         loaded_weather_results = {
             "inserted": 0,
             "skipped": 0
@@ -113,8 +119,20 @@ def run_pipeline():
         else:
             print(f"{key:<27}: {value}")
 
+    logger.info("Pipeline Finished")
     return pipeline_summary
 
 
 if __name__ == "__main__":
-    run_pipeline()
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S"
+    )
+
+    try:
+        run_pipeline()
+
+    except Exception:
+        logger.exception("Pipeline status: FAILED")
+        sys.exit(1)

@@ -1,7 +1,10 @@
 import psycopg
 import os
 from dotenv import load_dotenv
+import logging
 
+
+logger = logging.getLogger(__name__)
 
 
 # function to connect with postgre database
@@ -24,6 +27,7 @@ def get_connection():
         password=db_password
     )
 
+    logger.debug("Database connection esablished.")
     return db_connection
 
 
@@ -40,6 +44,7 @@ def get_or_create_city(cursor, city_name, latitude, longitude):
     results = cursor.fetchone()
 
     if results is not None:
+        logger.debug("New city inserted")
         return results[0]
     else:
         cursor.execute(
@@ -53,6 +58,7 @@ def get_or_create_city(cursor, city_name, latitude, longitude):
         results = cursor.fetchone()
 
         if results is not None:
+            logger.debug("Existing city ID retrieved")
             return results[0]
 
         raise RuntimeError(f"Could not retrieve cityID for {city_name}")
@@ -75,8 +81,10 @@ def insert_weather_observation(cursor, city_id, record):
 
     results = cursor.fetchone()
     if results is not None:
+        logger.debug("Weather observation inserted.")
         return results[0]
 
+    logger.debug("Duplicate observation skipped.")
     return None
 
 
@@ -87,26 +95,32 @@ def load_weather_data(records, city_data):
     inserted = 0
     skipped = 0
 
-    with get_connection() as connection:
-        with connection.cursor() as cursor:
-            for record in records:
-                city = city_lookup[record['city_name']]
-                city_id = get_or_create_city(
-                    cursor,
-                    city['city_name'],
-                    city['latitude'],
-                    city['longitude']
-                )
-                observation_id = insert_weather_observation(
-                    cursor,
-                    city_id,
-                    record
-                )
+    try:
+        with get_connection() as connection:
+            with connection.cursor() as cursor:
+                for record in records:
+                    city = city_lookup[record['city_name']]
+                    city_id = get_or_create_city(
+                        cursor,
+                        city['city_name'],
+                        city['latitude'],
+                        city['longitude']
+                    )
+                    observation_id = insert_weather_observation(
+                        cursor,
+                        city_id,
+                        record
+                    )
 
-                if observation_id is None:
-                    skipped += 1
-                else:
-                    inserted += 1
+                    if observation_id is None:
+                        skipped += 1
+                    else:
+                        inserted += 1
+
+    except psycopg.Error as error:
+        logger.warning('Database failed to connect: %s', error)
+        raise
 
     values = {'inserted': inserted, 'skipped': skipped}
+    logger.info("Transaction committed: %s inserted, %s skipped.", values['inserted'], values['skipped'])
     return values

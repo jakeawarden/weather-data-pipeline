@@ -1,11 +1,16 @@
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import math
+import logging
+
+
+logger = logging.getLogger(__name__)
 
 # formats the data from the weather json
 
 
 def transform_weather(weather_dictionary):
+    logger.debug("Data transformation beginning.")
     transformed_data = []
 
     # gives the given weather dictionary consistent labels and data types
@@ -27,16 +32,16 @@ def transform_weather(weather_dictionary):
             }
         # Catches errors and raises a message
         except (KeyError, ValueError, TypeError, OverflowError, ZoneInfoNotFoundError) as error:
-            print(f"Data cleaning failed for {key}: {error}")
+            logger.warning("Data cleaning failed for %s: %s", key, error)
             continue
 
         # checks if the inputted dictionary is valid
         if validate_weather(temp_dictionary):
             transformed_data.append(temp_dictionary)
         else:
-            print(f'Imported data not valid for {key}')
+            logger.warning("Imported data not valid for %s", key)
             continue
-
+    logger.info("Data transformation of %s records complete", len(transformed_data))
     return transformed_data
 
 
