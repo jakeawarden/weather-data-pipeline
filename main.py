@@ -66,9 +66,6 @@ def run_pipeline():
     transformed_data = transform_weather(weather_data)
 
     save_processed_data(transformed_data, f"processed_{formatted_time}.json")
-    transformed_data = transform_weather(weather_data)
-
-    # save_processed_data(transformed_data, f"processed_{formatted_time}.json")
 
     if not transformed_data:
         logger.warning("No valid weather observation to load")
