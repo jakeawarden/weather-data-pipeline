@@ -3,6 +3,8 @@ from storage import save_raw_data, save_processed_data
 from datetime import datetime
 from transform import transform_weather
 from load import load_weather_data
+from cloud_storage import upload_raw_data, upload_processed_data
+from botocore.exceptions import ClientError, BotoCoreError
 import time
 import logging
 import sys
@@ -61,11 +63,14 @@ def run_pipeline():
     current_time = datetime.now()
     formatted_time = current_time.strftime("%Y-%m-%d_%H-%M-%S")
 
-    save_raw_data(weather_data, f"weather_{formatted_time}.json")
+    raw_filename = f"weather_{formatted_time}.json"
+    processed_filename = f"processed_{formatted_time}.json"
+
+    save_raw_data(weather_data, raw_filename)
 
     transformed_data = transform_weather(weather_data)
 
-    save_processed_data(transformed_data, f"processed_{formatted_time}.json")
+    save_processed_data(transformed_data, processed_filename)
 
     if not transformed_data:
         logger.warning("No valid weather observation to load")
@@ -75,6 +80,36 @@ def run_pipeline():
         }
     else:
         loaded_weather_results = load_weather_data(transformed_data, city_data)
+
+    raw_upload_status = 'SKIPPED'
+    processed_upload_status = 'SKIPPED'
+
+    if weather_data:
+        try:
+            response = upload_raw_data(weather_data, raw_filename)
+            response_code = response["ResponseMetadata"]["HTTPStatusCode"]
+            if response_code == 200:
+                raw_upload_status = "SUCCESS"
+            else:
+                raw_upload_status = "FAILED"
+                logger.error("Unexpected S3 response: %s", response_code)
+        except (ClientError, BotoCoreError, ValueError) as error:
+            logger.exception(f"Error occured during raw upload: {error}")
+            raw_upload_status = "FAILED"
+
+    cloud_processed_filename = f"processed_{formatted_time}.jsonl"
+    if transformed_data:
+        try:
+            processed_response = upload_processed_data(transformed_data, cloud_processed_filename)
+            processed_response_code = processed_response["ResponseMetadata"]["HTTPStatusCode"]
+            if processed_response_code == 200:
+                processed_upload_status = "SUCCESS"
+            else:
+                processed_upload_status = "FAILED"
+                logger.error("Unexpected S3 response: %s", processed_response_code)
+        except (ClientError, BotoCoreError, ValueError) as error:
+            logger.exception(f"Error occured during processed upload: {error}")
+            processed_upload_status = "FAILED"
 
     ending_time = time.perf_counter()
     elapsed_time = ending_time - starting_time
@@ -90,11 +125,16 @@ def run_pipeline():
     skipped_duplicates = loaded_weather_results['skipped']
 
     if valid_observations == 0:
-        pipeline_status = 'NO_DATA'
-    elif extraction_failures > 0 or rejected_observations > 0:
-        pipeline_status = 'PARTIAL_SUCCESS'
+        pipeline_status = "NO_DATA"
+    elif (
+            extraction_failures > 0
+            or rejected_observations > 0
+            or raw_upload_status == "FAILED"
+            or processed_upload_status == "FAILED"
+    ):
+        pipeline_status = "PARTIAL_SUCCESS"
     else:
-        pipeline_status = 'SUCCESS'
+        pipeline_status = "SUCCESS"
 
     pipeline_summary = {
         "pipeline status": pipeline_status,
@@ -105,6 +145,8 @@ def run_pipeline():
         "rejected observations": rejected_observations,
         "inserted observations": inserted_observations,
         "skipped duplicates": skipped_duplicates,
+        "raw cloud upload": raw_upload_status,
+        "processed cloud upload": processed_upload_status,
         "execution time (seconds)": elapsed_time,
     }
 
